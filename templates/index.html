@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CSV → XLSX</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7385;
+    --line: #e1e4ea; --accent: #1f7a4d; --accent-soft: #e5f3ec; --err: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+
+  .steps { display: flex; gap: 8px; margin-bottom: 20px; }
+  .steps div { flex: 1; padding: 10px 14px; border-radius: 8px; background: #e9ebef; color: var(--muted); font-weight: 600; font-size: 14px; }
+  .steps div.active { background: var(--accent); color: #fff; }
+  .steps div.done { background: var(--accent-soft); color: var(--accent); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  .hidden { display: none !important; }
+
+  .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 28px 16px; text-align: center; cursor: pointer; transition: .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop.ok { border-style: solid; border-color: var(--accent); }
+  .drop strong { display: block; font-size: 16px; margin-bottom: 4px; }
+  .drop .name { color: var(--accent); font-weight: 600; margin-top: 8px; word-break: break-all; }
+  .drop input { display: none; }
+
+  .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 12px; }
+  button, .btn { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; background: var(--accent); color: #fff; text-decoration: none; display: inline-block; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+
+  .error { color: var(--err); font-weight: 600; min-height: 1.5em; }
+
+  .opts { display: flex; flex-wrap: wrap; gap: 20px; align-items: end; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .opts label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+  .opts label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }
+  select, input[type=number] { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; min-width: 90px; }
+
+  table.map { width: 100%; border-collapse: collapse; }
+  table.map th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--line); }
+  table.map td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.map td.letter { font-weight: 700; color: var(--muted); width: 40px; }
+  table.map td.sample { color: var(--muted); font-size: 13px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.map select { width: 100%; }
+  table.map tr.mapped td.hdr { color: var(--accent); font-weight: 600; }
+  .empty { color: #aab; font-style: italic; }
+
+  .summary { margin-bottom: 12px; color: var(--muted); }
+  .sheet-wrap { overflow: auto; max-height: 65vh; border: 1px solid var(--line); border-radius: 8px; }
+  table.sheet { border-collapse: collapse; font-size: 13px; font-family: Calibri, "Segoe UI", sans-serif; }
+  table.sheet th { position: sticky; top: 0; background: #f0f1f4; color: var(--muted); font-weight: 500; padding: 3px 8px; border: 1px solid #d5d8de; z-index: 1; }
+  table.sheet th.rownum { position: sticky; left: 0; text-align: right; min-width: 40px; }
+  table.sheet th.corner { left: 0; z-index: 2; }
+  table.sheet td { border: 1px solid #e3e5e9; padding: 3px 8px; white-space: nowrap; min-width: 60px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+  table.sheet td.filled { box-shadow: inset 2px 0 0 var(--accent); }
+  table.sheet td.num { text-align: right; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CSV → XLSX</h1>
+  <p class="sub">Preenche uma planilha modelo com os dados de um CSV.</p>
+
+  <div class="steps">
+    <div id="s1" class="active">1. Arquivos</div>
+    <div id="s2">2. Mapear colunas</div>
+    <div id="s3">3. Prévia e download</div>
+  </div>
+
+  <!-- PASSO 1 -->
+  <section id="step1" class="card">
+    <div class="drops">
+      <label class="drop" id="drop-csv">
+        <strong>Base de dados (.csv)</strong>
+        <span class="hint">Clique ou arraste o arquivo aqui</span>
+        <div class="name"></div>
+        <input type="file" accept=".csv,text/csv">
+      </label>
+      <label class="drop" id="drop-xlsx">
+        <strong>Planilha modelo (.xlsx)</strong>
+        <span class="hint">Clique ou arraste o arquivo aqui</span>
+        <div class="name"></div>
+        <input type="file" accept=".xlsx">
+      </label>
+    </div>
+    <div class="actions">
+      <div class="error" id="err1"></div>
+      <button id="btn-upload" disabled>Próximo →</button>
+    </div>
+  </section>
+
+  <!-- PASSO 2 -->
+  <section id="step2" class="card hidden">
+    <div class="opts">
+      <label>Aba da planilha
+        <select id="sheet"></select>
+      </label>
+      <label>Linha do cabeçalho
+        <input type="number" id="header-row" min="1" value="1">
+      </label>
+      <label>Começar a escrever na linha
+        <input type="number" id="start-row" min="1" value="2">
+      </label>
+      <label class="check"><input type="checkbox" id="convert" checked> Converter números</label>
+    </div>
+    <p class="summary" id="csv-info"></p>
+    <table class="map">
+      <thead><tr><th></th><th>Coluna do XLSX</th><th>Vem da coluna do CSV</th><th>Exemplo</th></tr></thead>
+      <tbody id="map-body"></tbody>
+    </table>
+    <div class="actions">
+      <button class="ghost" data-goto="1">← Voltar</button>
+      <div class="error" id="err2"></div>
+      <button id="btn-preview">Gerar prévia →</button>
+    </div>
+  </section>
+
+  <!-- PASSO 3 -->
+  <section id="step3" class="card hidden">
+    <p class="summary" id="preview-info"></p>
+    <div class="sheet-wrap" id="preview"></div>
+    <div class="actions">
+      <button class="ghost" data-goto="2">← Ajustar mapeamento</button>
+      <span class="error" id="err3"></span>
+      <a class="btn" id="btn-download" href="#">Baixar XLSX</a>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { files: {}, token: null, csv: null, sheets: [], mapping: {} };
+
+/* ---------- navegação ---------- */
+function go(n) {
+  [1, 2, 3].forEach(i => {
+    $(`#step${i}`).classList.toggle('hidden', i !== n);
+    $(`#s${i}`).className = i === n ? 'active' : (i < n ? 'done' : '');
+  });
+}
+document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => go(+b.dataset.goto));
+
+/* ---------- passo 1 ---------- */
+function setupDrop(id, key, ext) {
+  const el = $(id), input = el.querySelector('input');
+  const set = f => {
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith(ext)) { $('#err1').textContent = `Esperava um arquivo ${ext}`; return; }
+    $('#err1').textContent = '';
+    state.files[key] = f;
+    el.classList.add('ok');
+    el.querySelector('.name').textContent = f.name;
+    $('#btn-upload').disabled = !(state.files.csv && state.files.xlsx);
+  };
+  input.onchange = () => set(input.files[0]);
+  el.ondragover = e => { e.preventDefault(); el.classList.add('over'); };
+  el.ondragleave = () => el.classList.remove('over');
+  el.ondrop = e => { e.preventDefault(); el.classList.remove('over'); set(e.dataTransfer.files[0]); };
+}
+setupDrop('#drop-csv', 'csv', '.csv');
+setupDrop('#drop-xlsx', 'xlsx', '.xlsx');
+
+$('#btn-upload').onclick = async () => {
+  const btn = $('#btn-upload');
+  btn.disabled = true; btn.textContent = 'Lendo…';
+  $('#err1').textContent = '';
+  try {
+    const fd = new FormData();
+    fd.append('csv', state.files.csv);
+    fd.append('xlsx', state.files.xlsx);
+    const res = await fetch('/api/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    Object.assign(state, { token: data.token, csv: data.csv, sheets: data.sheets, mapping: {} });
+    $('#sheet').innerHTML = data.sheets.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join('');
+    $('#csv-info').textContent =
+      `CSV com ${data.csv.total} linha(s) e ${data.csv.header.length} coluna(s). ` +
+      `Escolha, para cada coluna do XLSX, de qual coluna do CSV vêm os dados.`;
+    selectSheet(0);
+    go(2);
+  } catch (e) {
+    $('#err1').textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Próximo →';
+  }
+};
+
+/* ---------- passo 2 ---------- */
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function selectSheet(i) {
+  const sh = state.sheets[i];
+  $('#header-row').value = sh.header_row;
+  $('#start-row').value = sh.header_row + 1;
+  state.mapping = { ...sh.suggested };
+  renderMap(sh.columns);
+}
+
+function sampleFor(csvCol) {
+  if (!csvCol) return '';
+  const idx = state.csv.header.indexOf(csvCol);
+  return state.csv.sample.map(r => r[idx]).filter(v => v !== '').slice(0, 3).join(' · ');
+}
+
+function renderMap(columns) {
+  const opts = ['<option value="">— não preencher —</option>']
+    .concat(state.csv.header.map(h => `<option value="${esc(h)}">${esc(h)}</option>`)).join('');
+  if (!columns.length) {
+    $('#map-body').innerHTML = `<tr><td colspan="4" class="empty">Nenhuma coluna encontrada nessa linha de cabeçalho.</td></tr>`;
+    return;
+  }
+  $('#map-body').innerHTML = columns.map(c => `
+    <tr data-letter="${c.letter}">
+      <td class="letter">${c.letter}</td>
+      <td class="hdr">${c.header ? esc(c.header) : '<span class="empty">(sem título)</span>'}</td>
+      <td><select>${opts}</select></td>
+      <td class="sample"></td>
+    </tr>`).join('');
+  $('#map-body').querySelectorAll('tr').forEach(tr => {
+    const sel = tr.querySelector('select'), letter = tr.dataset.letter;
+    const update = () => {
+      state.mapping[letter] = sel.value;
+      tr.classList.toggle('mapped', !!sel.value);
+      const s = sampleFor(sel.value);
+      tr.querySelector('.sample').textContent = s;
+      tr.querySelector('.sample').title = s;
+    };
+    sel.value = state.mapping[letter] || '';
+    sel.onchange = update;
+    update();
+  });
+}
+
+$('#sheet').onchange = e => selectSheet(+e.target.value);
+
+$('#header-row').onchange = async () => {
+  const hr = Math.max(1, +$('#header-row').value || 1);
+  $('#start-row').value = hr + 1;
+  const sh = state.sheets[+$('#sheet').value];
+  const res = await fetch('/api/columns', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: state.token, sheet: sh.name, header_row: hr })
+  });
+  const data = await res.json();
+  if (!res.ok) { $('#err2').textContent = data.error; return; }
+  state.mapping = { ...data.suggested };
+  renderMap(data.columns);
+};
+
+/* ---------- passo 3 ---------- */
+// No app desktop (pywebview) links de download não funcionam: usa o "Salvar como" do Windows
+$('#btn-download').onclick = async e => {
+  if (!window.pywebview?.api) return;  // navegador: segue o link normalmente
+  e.preventDefault();
+  const msg = $('#err3');
+  msg.style.color = '';
+  msg.textContent = '';
+  const r = await window.pywebview.api.save(state.token);
+  if (r.ok) {
+    msg.style.color = 'var(--accent)';
+    msg.textContent = `Salvo em ${r.path}`;
+  } else if (r.error) {
+    msg.textContent = r.error;
+  }
+};
+
+$('#btn-preview').onclick = async () => {
+  const btn = $('#btn-preview');
+  $('#err2').textContent = '';
+  btn.disabled = true; btn.textContent = 'Gerando…';
+  try {
+    const sh = state.sheets[+$('#sheet').value];
+    const res = await fetch('/api/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: state.token,
+        sheet: sh.name,
+        start_row: Math.max(1, +$('#start-row').value || 1),
+        mapping: state.mapping,
+        convert_numbers: $('#convert').checked,
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    $('#preview').innerHTML = data.html;
+    $('#preview-info').textContent = data.total_rows > data.shown_rows
+      ? `${data.total_rows} linha(s) preenchidas. A prévia mostra as primeiras ${data.shown_rows}; o arquivo baixado tem todas.`
+      : `${data.total_rows} linha(s) preenchidas.`;
+    $('#btn-download').href = `/api/download/${state.token}?t=${Date.now()}`;
+    $('#err3').textContent = '';
+    go(3);
+  } catch (e) {
+    $('#err2').textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Gerar prévia →';
+  }
+};
+</script>
+</body>
+</html>
